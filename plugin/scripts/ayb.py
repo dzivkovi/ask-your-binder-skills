@@ -1064,12 +1064,23 @@ def _set_cookie_header(headers: dict, cookies: dict) -> None:
 
 # ---------------------------------------------------------------- input
 
+TEXT_FILE_NAME_REFUSED = (
+    "ayb: the text file must be one the skill wrote (ayb-text-<id>.txt); "
+    "nothing was read or removed"
+)
+
 
 def read_text_file(path: str) -> str:
     """Read the text the skill wrote with its file tool, then remove the file
     so a question does not stay on disk. Line ends become LF and one
-    trailing newline is dropped; nothing else changes."""
+    trailing newline is dropped; nothing else changes. Only a file named like
+    the skills' own (ayb-text-<id>.txt) is touched, so a mistyped path can
+    never make the script read and delete another file."""
     p = Path(path)
+    # A ":" in the name is refused too: on Windows "a.docx:x.txt" names an
+    # alternate data stream of another file. The drive letter is not in the name.
+    if not (p.name.startswith("ayb-text-") and p.name.endswith(".txt")) or ":" in p.name:
+        raise AybError(TEXT_FILE_NAME_REFUSED, EXIT_USAGE)
     try:
         info = os.lstat(p)
     except FileNotFoundError:

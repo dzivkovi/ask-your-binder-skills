@@ -13,7 +13,7 @@ Run this only when the user asked to rate the last binder answer. Never rate an 
 
 The binder is the last part of `AYB_URL`; when the answer came from another binder, add `--binder '<id>'`, in single quotes, after the binder rule passed.
 
-Binder rule, applied before you build any command: A binder id is used only if the whole value is 1 to 64 characters of lowercase letters, digits and hyphens; otherwise say "that is not a binder id" and run no command.
+Binder rule, applied before you build any command: A binder id is used only if the whole value is 2 to 63 characters of lowercase letters, digits and hyphens, not starting with a hyphen; otherwise say "that is not a binder id" and run no command.
 
 Run (Bash timeout 150000 ms):
 

@@ -7,7 +7,7 @@ argument-hint: "[--binder id]"
 
 # Binder status
 
-Binder rule, applied before you build any command: A binder id is used only if the whole value is 1 to 64 characters of lowercase letters, digits and hyphens; otherwise say "that is not a binder id" and run no command.
+Binder rule, applied before you build any command: A binder id is used only if the whole value is 2 to 63 characters of lowercase letters, digits and hyphens, not starting with a hyphen; otherwise say "that is not a binder id" and run no command.
 
 The binder is the last part of `AYB_URL` unless the command is given `--binder` with an id, which overrides it for that one call (same service, same sign-in); `/ayb:binders` lists the binders the user may open.
 
