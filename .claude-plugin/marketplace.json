@@ -1,0 +1,13 @@
+{
+  "name": "askyourbinder",
+  "description": "The Ask Your Binder plugin for Claude Code.",
+  "owner": { "name": "Magma Inc." },
+  "plugins": [
+    {
+      "name": "ayb",
+      "source": "./plugin",
+      "description": "Ask an Ask Your Binder service from any project: cited answers, exact-word passages, applying the documents to a situation, a topic brief, a free consult from stored topic summaries, and help choosing a method when stuck on a complex problem.",
+      "license": "MIT"
+    }
+  ]
+}
