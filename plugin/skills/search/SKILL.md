@@ -42,7 +42,7 @@ Exact-word path (Bash timeout 150000 ms):
 python "${CLAUDE_PLUGIN_ROOT}/scripts/ayb.py" find --text-file "${CLAUDE_PLUGIN_DATA}/ayb-text-${CLAUDE_SESSION_ID}.txt"
 ```
 
-Add `--follow-up` after `ask` for a follow-up. For another binder add `--binder '<id>'`, in single quotes, after the binder rule above passed. If `python` is not found, run the same line with `py -3`, then `python3`.
+Add `--follow-up` after `ask` for a follow-up. For another binder add `--binder '<id>'`, in single quotes, after the binder rule above passed. On Windows run it with `python`, then `py -3`, then `python3`, each only if the one before was not found or printed no line from the script; on macOS and Linux with `python3`, then `python`.
 
 ## Read the result from the script's own lines only
 

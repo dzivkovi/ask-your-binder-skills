@@ -11,7 +11,10 @@ Setup (environment variables):
             https://<service host>/handbook or http://127.0.0.1:8080/handbook.
             The last path segment is the binder every command uses, unless
             the command is given --binder <id> (same service, same sign-in).
-            `tenants` lists the binders this sign-in may open.
+            `tenants` lists the binders this sign-in may open. When AYB_URL
+            and AYB_AUTH are both unset, the default is the book binder on the
+            live service (DEFAULT_URL); with no saved sign-in for it, nothing
+            is sent.
   AYB_AUTH  user:password for the shared-password gate (unset when the
             server has no gate). When set, it always wins.
   AYB_OAUTH_CLIENT_ID, AYB_OAUTH_CLIENT_SECRET
@@ -56,7 +59,11 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
+# The book binder on the live service. Used only when AYB_URL and AYB_AUTH are
+# both unset; with no saved sign-in for it, a command sends nothing (exit 27).
+DEFAULT_URL = "https://app.askyourbinder.com/toolbox"
+BOOK_ACCESS_PAGE = "https://magmainc.ca/systems-thinking-assistant/"
 QUESTION_MAX_CHARS = 2000
 ASK_TIMEOUT_S = 300
 OTHER_TIMEOUT_S = 30
@@ -129,6 +136,7 @@ EXIT_LOGIN_FAILED = 26
 EXIT_SIGNIN_NEEDED = 27
 EXIT_NO_ANSWER = 28
 EXIT_ANSWER_TOO_LONG = 29
+EXIT_SIGNIN_UNREADABLE = 30
 
 UNDERSTOOD = "ayb: the service sent a reply this version does not understand"
 # Fixed wording, never the value: a topic id or fingerprint from the service
@@ -160,12 +168,12 @@ FEEDBACK_NO_CONVERSATION = (
 )
 FEEDBACK_FORGOTTEN = (
     "ayb: the service no longer holds this conversation, so its last answer cannot be "
-    "rated; nothing was sent"
+    "rated; no rating was sent"
 )
 FEEDBACK_TOO_LONG = (
     "ayb: the last answer (or its question) is longer than a rating may echo "
     f"({FEEDBACK_ANSWER_MAX_CHARS} characters of answer, {FEEDBACK_QUESTION_MAX_CHARS} of "
-    "question); nothing was sent"
+    "question); no rating was sent"
 )
 NOT_A_STORED_REPLY = (
     "ayb: the service answered a stored-only read without a stored summary; nothing was printed"
@@ -228,6 +236,8 @@ class Target:
     """The confined service address: scheme, host, port, base path, binder."""
 
     def __init__(self, scheme: str, host: str, port: int, base: str, binder: str):
+        # True when the address is DEFAULT_URL because AYB_URL was not set.
+        self.default = False
         self.scheme = scheme
         self.host = host
         self.port = port
@@ -270,13 +280,9 @@ def _is_loopback(host: str) -> bool:
         return False
 
 
-def parse_target(raw: str | None, binder: str | None = None) -> Target:
-    if not raw or not raw.strip():
-        raise AybError(
-            "ayb: AYB_URL is not set; set it to the binder's address, "
-            "for example https://<service host>/<binder>",
-            EXIT_USAGE,
-        )
+def parse_target(raw: str, binder: str | None = None) -> Target:
+    """Only called with a non-blank address: target_from_env handles an
+    absent or blank AYB_URL before this."""
     raw = raw.strip()
     if "?" in raw or "#" in raw:
         raise AybError("ayb: AYB_URL must not carry a query or a fragment", EXIT_USAGE)
@@ -322,6 +328,32 @@ def parse_target(raw: str | None, binder: str | None = None) -> Target:
     return Target(scheme, host, port, base, chosen)
 
 
+URL_BLANK = (
+    "ayb: AYB_URL is set but empty; remove it to use the default service, or set it to an "
+    "address, for example https://<service host>/<binder>"
+)
+AUTH_WITHOUT_URL = (
+    "ayb: AYB_AUTH is set but AYB_URL is not; set AYB_URL to the address that password "
+    "belongs to, for example https://<service host>/<binder>"
+)
+
+
+def target_from_env(env: dict, binder: str | None = None) -> Target:
+    """AYB_URL when set; else, only when AYB_URL is absent, the default book
+    binder, but never with a password: AYB_AUTH always wins, so it must not go
+    to the default service. A set but blank AYB_URL is a setup error."""
+    raw = env.get("AYB_URL")
+    if raw is not None:
+        if not raw.strip():
+            raise AybError(URL_BLANK, EXIT_USAGE)
+        return parse_target(raw, binder)
+    if env.get("AYB_AUTH"):
+        raise AybError(AUTH_WITHOUT_URL, EXIT_USAGE)
+    target = parse_target(DEFAULT_URL, binder)
+    target.default = True
+    return target
+
+
 def auth_header(env: dict) -> str | None:
     raw = env.get("AYB_AUTH")
     if raw is None or raw == "":
@@ -349,13 +381,57 @@ SIGNIN_REFUSED = (
     "ayb: Google sign-in was refused by this service (HTTP {status}); run login again, "
     "or ask the service owner to admit your Google account as a reader"
 )
+
+
+def _login_command(os_name: str | None = None) -> str:
+    """The sign-in command with the running Python and this script's own path:
+    a marketplace install lives in a hidden cache folder whose name carries the
+    version. Never passed through str.format: a path may hold braces. On
+    Windows it is written for PowerShell, the default terminal there, where a
+    line that starts with a quoted path is a syntax error and `& ` runs it."""
+    launcher = one_line(sys.executable) if sys.executable else "python"
+    here = one_line(os.path.abspath(__file__))
+    command = '"' + launcher + '" "' + here + '" login --client-file <the file you were sent>'
+    if (os_name or os.name) == "nt":
+        return "In PowerShell: & " + command
+    return command
+
+
+LOGIN_COMMAND = _login_command()
 SIGNIN_EXPIRED = (
-    "ayb: the saved Google sign-in no longer works (expired or revoked); run login again"
+    "ayb: the saved Google sign-in no longer works (expired or revoked); sign in again with: "
+    + LOGIN_COMMAND
+    + " (see the plugin README)"
 )
 SIGNIN_NEEDED = (
     "ayb: this service is behind Google sign-in; sign in once with: "
-    "python ayb.py login (see the plugin README)"
+    + LOGIN_COMMAND
+    + " (see the plugin README)"
 )
+# The default service with no saved sign-in, said before anything is sent. The
+# short line ends every command but status; only status carries the command.
+NO_SIGNIN_DEFAULT = (
+    "ayb: no sign-in for the default service {origin} (binder {binder}); nothing was sent. "
+    "For the sign-in steps: /ayb:status"
+)
+NO_SIGNIN_DEFAULT_STATUS = (
+    "ayb: no sign-in for the default service {origin} (binder {binder}); nothing was sent. "
+    "Invited readers sign in once with: {command} (see the plugin README); "
+    "for another service, set AYB_URL"
+)
+SIGNIN_UNREADABLE = (
+    "ayb: the saved sign-in file {path} could not be read; nothing was sent. "
+    "Move or remove that file, then sign in again"
+)
+
+
+def signin_unreadable(path) -> AybError:
+    # The path goes in as a format argument: it may hold braces.
+    return AybError(
+        SIGNIN_UNREADABLE.format(path=one_line(str(path))), EXIT_SIGNIN_UNREADABLE, not_sent=True
+    )
+
+
 GOOGLE_UNREACHABLE = "ayb: Google's sign-in service could not be reached (network failure)"
 GOOGLE_HTTP = "ayb: Google's sign-in service answered with HTTP {status}; try again later"
 GOOGLE_PREFIX = "ayb: Google's sign-in service"
@@ -426,12 +502,19 @@ class SignInStore:
         self.path = path
 
     def load_all(self) -> dict:
+        """Only a missing file is no sign-in. A file that cannot be read, or
+        is not a sign-in file, stops the command: read as empty, it would hide
+        a sign-in, and a login would overwrite other services' entries."""
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except FileNotFoundError:
             return {}
+        except (OSError, ValueError):
+            raise signin_unreadable(self.path) from None
         entries = data.get("entries") if isinstance(data, dict) else None
-        return entries if isinstance(entries, dict) else {}
+        if not isinstance(entries, dict):
+            raise signin_unreadable(self.path)
+        return entries
 
     def get(self, origin: str) -> dict | None:
         return _valid_entry(self.load_all().get(origin))
@@ -565,6 +648,26 @@ def refresh_signin(store: SignInStore, origin: str, entry: dict) -> dict:
     return updated
 
 
+def no_signin_default(target: Target, *, status: bool = False) -> str:
+    origin = f"{target.origin}{target.base}"
+    if status:
+        return NO_SIGNIN_DEFAULT_STATUS.format(
+            origin=origin, binder=target.binder, command=LOGIN_COMMAND
+        )
+    return NO_SIGNIN_DEFAULT.format(origin=origin, binder=target.binder)
+
+
+def require_signin_for_default(env: dict, target: Target) -> None:
+    """On the default service with no saved sign-in, stop before any request:
+    no wait behind Google's wall or a blocked network."""
+    if (
+        target.default
+        and not auth_header(env)
+        and SignInStore(signin_file(env)).get(target.origin) is None
+    ):
+        raise AybError(no_signin_default(target), EXIT_SIGNIN_NEEDED, not_sent=True)
+
+
 def credential(env: dict, target: Target) -> Cred:
     """AYB_AUTH wins and the sign-in file is then not read at all; else a
     saved Google sign-in for this origin, refreshed when nearly expired."""
@@ -574,6 +677,7 @@ def credential(env: dict, target: Target) -> Cred:
     store = SignInStore(signin_file(env))
     entry = store.get(target.origin)
     if entry is None:
+        require_signin_for_default(env, target)
         return Cred(None, "none")
     if entry["id_token_exp"] - time.time() < REFRESH_MARGIN_S:
         entry = refresh_signin(store, target.origin, entry)
@@ -708,7 +812,15 @@ def _timeout_error(method: str, timeout: float) -> AybError:
 # A refused connection and a failed name lookup are raised while connecting,
 # before anything is written. Every other network failure may come
 # after the request went out, so it keeps "may have been counted".
-NOT_SENT_LINE = "ayb: the service could not be reached (network failure); nothing was sent"
+NOT_SENT_LINE = (
+    "ayb: the service at {origin} could not be reached (network failure); nothing was sent"
+)
+
+
+def not_sent_line(url: str) -> str:
+    """NOT_SENT_LINE for the origin of a request address the script built."""
+    parts = urllib.parse.urlsplit(url)
+    return NOT_SENT_LINE.format(origin=one_line(f"{parts.scheme}://{parts.netloc}"))
 
 
 def _before_send(exc: BaseException) -> bool:
@@ -751,7 +863,7 @@ def request(
                 maybe_sent = maybe_sent or not _before_send(exc)
             else:
                 if _before_send(exc) and not maybe_sent:
-                    raise AybError(NOT_SENT_LINE, EXIT_NETWORK, not_sent=True) from None
+                    raise AybError(not_sent_line(url), EXIT_NETWORK, not_sent=True) from None
                 raise AybError(
                     "ayb: the service could not be reached or broke off its reply "
                     "(network failure)",
@@ -1311,7 +1423,7 @@ def print_json(data) -> None:
 
 
 def cmd_ask(args, env: dict) -> int:
-    target = parse_target(env.get("AYB_URL"), args.binder)
+    target = target_from_env(env, args.binder)
     cred = credential(env, target)
     question = read_text(args)
     if not question:
@@ -1412,7 +1524,7 @@ def cmd_ask(args, env: dict) -> int:
 
 
 def cmd_find(args, env: dict) -> int:
-    target = parse_target(env.get("AYB_URL"), args.binder)
+    target = target_from_env(env, args.binder)
     cred = credential(env, target)
     words = read_text(args)
     if not words:
@@ -1442,7 +1554,7 @@ def _check_node(node: str, flag: str) -> None:
 
 
 def cmd_outline(args, env: dict) -> int:
-    target = parse_target(env.get("AYB_URL"), args.binder)
+    target = target_from_env(env, args.binder)
     cred = credential(env, target)
     if args.under is not None:
         _check_node(args.under, "--under")
@@ -1483,7 +1595,7 @@ def cmd_outline(args, env: dict) -> int:
 
 
 def cmd_topic(args, env: dict) -> int:
-    target = parse_target(env.get("AYB_URL"), args.binder)
+    target = target_from_env(env, args.binder)
     cred = credential(env, target)
     _check_node(args.node, "--node")
     if not FINGERPRINT_RE.match(args.fingerprint):
@@ -1595,7 +1707,7 @@ def cmd_topic(args, env: dict) -> int:
 
 def cmd_tenants(args, env: dict) -> int:
     """GET <service root>/tenants: the binders this sign-in may open."""
-    target = parse_target(env.get("AYB_URL"), args.binder)
+    target = target_from_env(env, args.binder)
     cred = credential(env, target)
     reply = request(
         "GET", target.url("/tenants"), auth=cred.header, timeout=OTHER_TIMEOUT_S, retry=True
@@ -1633,7 +1745,10 @@ def cmd_tenants(args, env: dict) -> int:
     # script's own lines and in a command; the display names are service text.
     lines += [f"{e['id']}  (use: --binder {e['id']})" for e in data["tenants"]]
     lines += quote([f"{e['id']}: {one_line(e['name'])[:200]}" for e in data["tenants"]])
-    lines.append(f"Default binder (last part of AYB_URL): {target.binder}")
+    if target.default:
+        lines.append(f"Default binder (AYB_URL is not set): {target.binder}")
+    else:
+        lines.append(f"Default binder (last part of AYB_URL): {target.binder}")
     lines.append("Questions used: 0")
     print("\n".join(lines))
     return EXIT_OK
@@ -1646,7 +1761,8 @@ def cmd_feedback(args, env: dict) -> int:
     pointer, asks the service for the conversation's remembered turns and
     echoes the last answered turn's question and answer, as the service's
     feedback route requires."""
-    target = parse_target(env.get("AYB_URL"), args.binder)
+    target = target_from_env(env, args.binder)
+    require_signin_for_default(env, target)
     note = args.note if args.note is not None else getattr(args, "prenote", None)
     if note is not None and args.verdict != "down":
         raise AybError("ayb: --note goes only with a down rating", EXIT_USAGE)
@@ -1744,19 +1860,64 @@ def cmd_feedback(args, env: dict) -> int:
 
 
 def cmd_status(args, env: dict) -> int:
-    target = parse_target(env.get("AYB_URL"), args.binder)
+    target = target_from_env(env, args.binder)
+    service = f"{target.origin}{target.base}"
+    binder = target.binder
+    if target.default:
+        service += " (default, AYB_URL is not set)"
+        if args.binder is None:
+            binder += " (default)"
+    path = signin_file(env)
     if auth_header(env):
         # AYB_AUTH wins; the sign-in file is not read at all.
         signin = "password (AYB_AUTH)"
-    elif SignInStore(signin_file(env)).get(target.origin) is not None:
-        signin = "Google (saved for this service)"
+        signin_file_line = f"Sign-in file: {one_line(str(path))} (not read: AYB_AUTH is set)"
     else:
-        signin = "none"
+        signin_file_line = f"Sign-in file: {one_line(str(path))}"
+        try:
+            saved = SignInStore(path).get(target.origin)
+        except AybError:
+            print(
+                "\n".join(
+                    [
+                        "STATUS: saved sign-in unreadable",
+                        f"Service: {service}",
+                        f"Binder: {binder}",
+                        signin_file_line,
+                        "Result: nothing was sent",
+                        "Questions used: 0",
+                    ]
+                )
+            )
+            sys.stdout.flush()
+            raise
+        signin = "Google (saved for this service)" if saved is not None else "none"
+    if target.default and signin == "none":
+        # Said first: what already works. Nothing is sent to the sign-in wall.
+        print(
+            "\n".join(
+                [
+                    "STATUS: ready for the free skill; binder "
+                    + target.binder
+                    + " not opened (no sign-in)",
+                    "Works now: /ayb:systems-thinking <your problem> (free, no account)",
+                    f"Service: {service}",
+                    f"Binder: {binder}",
+                    f"Sign-in: none. The book binder is for invited readers: {BOOK_ACCESS_PAGE}",
+                    signin_file_line,
+                    "Result: nothing was sent",
+                    "Questions used: 0",
+                ]
+            )
+        )
+        sys.stdout.flush()
+        raise AybError(no_signin_default(target, status=True), EXIT_SIGNIN_NEEDED, not_sent=True)
     lines = [
         "STATUS",
-        f"Service: {target.origin}{target.base}",
-        f"Binder: {target.binder}",
+        f"Service: {service}",
+        f"Binder: {binder}",
         f"Sign-in: {signin}",
+        signin_file_line,
     ]
     try:
         cred = credential(env, target)
@@ -1933,13 +2094,17 @@ def _wait_for_callback(server: _Callback, wait_s: int) -> tuple | None:
 
 
 def cmd_login(args, env: dict) -> int:
-    target = parse_target(env.get("AYB_URL"), args.binder)
+    target = target_from_env(env, args.binder)
     cid, secret = _client_settings(args, env)
     wait_s = args.wait
     if not LOGIN_WAIT_MIN_S <= wait_s <= LOGIN_WAIT_MAX_S:
         raise AybError(
             f"ayb: --wait takes {LOGIN_WAIT_MIN_S} to {LOGIN_WAIT_MAX_S} seconds", EXIT_USAGE
         )
+    # Before the browser opens: a saved file that cannot be read is never
+    # overwritten, so other services' sign-ins are not dropped (put reads it
+    # again before writing).
+    SignInStore(signin_file(env)).load_all()
     verifier = _b64url(secrets.token_bytes(64))
     challenge = _b64url(hashlib.sha256(verifier.encode("ascii")).digest())
     state = secrets.token_urlsafe(32)
@@ -2047,7 +2212,7 @@ def cmd_login(args, env: dict) -> int:
 
 
 def cmd_logout(args, env: dict) -> int:
-    target = parse_target(env.get("AYB_URL"), args.binder)
+    target = target_from_env(env, args.binder)
     try:
         removed = SignInStore(signin_file(env)).delete(target.origin)
     except OSError:
@@ -2087,8 +2252,10 @@ EXIT_HELP = (
     "18 redirect, 19 other HTTP status, 20 reply not understood, 21 internal error, "
     "22 no topic map or topic not on it, 23 service cannot do stored-only topic reads, "
     "24 Google sign-in refused, 25 saved Google sign-in expired or revoked, "
-    "26 sign-in did not complete, 27 service needs Google sign-in, "
-    "28 no saved answer to rate, 29 answer too long to rate."
+    "26 sign-in did not complete, 27 service needs Google sign-in (or no sign-in "
+    "for the default service), "
+    "28 no saved answer to rate, 29 answer too long to rate, "
+    "30 saved sign-in file could not be read."
 )
 
 
@@ -2098,7 +2265,8 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Ask an Ask Your Binder service. Reads AYB_URL, and AYB_AUTH or the saved "
             "Google sign-in. The binder is the last part of AYB_URL unless a command is "
-            "given --binder <id>; run `tenants` to list the binders you may open."
+            "given --binder <id>; run `tenants` to list the binders you may open. With "
+            f"AYB_URL and AYB_AUTH unset, the address is {DEFAULT_URL}."
         ),
         epilog=EXIT_HELP,
     )

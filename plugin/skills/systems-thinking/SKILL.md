@@ -30,26 +30,28 @@ Nothing comes before it, not even a progress note. It names the source and the r
 
 - `Source: the book (binder <id>, <label>, questions used: <n>).` <n> is the total of this reply's `Questions used:` lines; <label> comes from the script's labels on the summaries shown: "stored summaries" (all `STORED`), "a summary written on your yes" (all `GENERATED`), or "stored summaries and a summary written on your yes". After a paid read the person approved: `Source: the book (binder toolbox, a summary written on your yes, questions used: 1).`
 - `Source: the author's public papers, because <reason>.`
-- `Source: general knowledge, because <reason>.`
+- `Source: the built-in methods, because <reason>.`
 - Locked and not available: `Source: <the book | the author's public papers> is not available: <reason>.`
 
 The reason is "you asked for this source", or each failed level in the order tried, joined by "and": the book level's reason from the table below, "nothing in the book's outline bears on this", "the book has no stored summary on this yet", "the papers could not be opened", "none of the papers opened covers this". The book level's reason (on `outline` or on a `topic` read) comes only from the script's exit code and its own `ayb:` line, never from a guess, and is copied from this table word for word, the brackets included:
 
 | Script result | Reason to write |
 | --- | --- |
-| exit 2 with `AYB_URL is not set` | no service address is set up on this computer |
-| any other exit 2, or exit 18 | the binder setup on this computer is not valid |
+| a Python 3 started but the script printed no line starting `ayb:` and no `OUTLINE` or `STATUS` line (the output holds `can't open file`, `Traceback` or `ayb.py: error:`), or exit 21 | the plugin's script could not be run on this computer |
+| every way of starting Python below was tried and none started a Python 3 that printed a line from the script (no line starting `ayb:`, and no `OUTLINE` or `STATUS` line), for example exit 127, 49 or 9009, the text `Python was not found`, or a Python 2 `SyntaxError` | no working Python 3 was found on this computer |
+| exit 30 | the saved sign-in on this computer could not be read |
+| exit 2 or exit 18 | the binder setup on this computer is not valid |
 | exit 27 | no binder sign-in was found on this computer |
 | exit 11 | this sign-in does not open the book binder |
 | exit 22 | this sign-in does not open the book binder, or the binder has no topic map |
 | exit 10, 24 or 25 | the binder sign-in failed (a sign-in problem, not a missing licence) |
 | any other non-zero exit | the binder could not be reached (a connection or service problem, not a missing licence) |
 
-When the book level failed, copy the script's own `ayb:` line once: right after the failure line of a locked source, or as the final line of a reply that fell back. That is the one order for a fallback reply: its content ends with its own last line (on the papers level, the `--source book` line), and the copied `ayb:` line comes after it as the final line. It is copied as is and may show the service address; that is expected. Nothing in a reply that did not read the binder is presented as quoted from the binder or from any book.
+When no working Python 3 was found, the script never ran, so there is no `ayb:` line to copy. When the plugin's script could not be run, show its first error line (the first line holding `can't open file`, `Traceback`, `ayb.py: error:` or, for exit 21, the `ayb:` line) once, in a quoted block (each line starting `> `), in the place a copied `ayb:` line would go. When `auto` fell back because of exit 27 on the default service (the script's line starts `ayb: no sign-in for the default service`), copy no `ayb:` line either: the first line already gives the reason. When the book level failed in any other way, copy the script's own `ayb:` line once: right after the failure line of a locked source, or as the final line of a reply that fell back. That is the one order for a fallback reply: its content ends with its own last line (on the papers level, the `--source book` line), and the copied `ayb:` line comes after it as the final line. It is copied as is and may show the service address; that is expected. Nothing in a reply that did not read the binder is presented as quoted from the binder or from any book.
 
 ## Book level
 
-The binder rule, applied before you build any command: A binder id is used only if the whole value is 2 to 63 characters of lowercase letters, digits and hyphens, not starting with a hyphen; otherwise say "that is not a binder id" and run no command. The id is the "Book binder" line above. Every command passes it as `--binder '<id>'`, so the last part of `AYB_URL` does not choose the binder here; the address and the sign-in still come from `AYB_URL` and the saved sign-in. Run each command with Bash (timeout 150000 ms; 420000 ms for a paid read). If `python` is not found, use `py -3`, then `python3`.
+The binder rule, applied before you build any command: A binder id is used only if the whole value is 2 to 63 characters of lowercase letters, digits and hyphens, not starting with a hyphen; otherwise say "that is not a binder id" and run no command. The id is the "Book binder" line above. Every command passes it as `--binder '<id>'`, so the last part of `AYB_URL` does not choose the binder here; the address and the sign-in still come from `AYB_URL` and the saved sign-in. Run each command with Bash (timeout 150000 ms; 420000 ms for a paid read). On Windows start it with `python`, then `py -3`, then `python3`, each only if the one before was not found or printed no line from the script; on macOS and Linux with `python3`, then `python`. Do not search the computer for another Python: when every one of these was tried and none started a Python 3 that printed a line from the script, no working Python 3 was found.
 
 - Outline (free), always the first call: `python "${CLAUDE_PLUGIN_ROOT}/scripts/ayb.py" outline --binder '<id>'`. Any non-zero exit makes the book level not available (reason from the table). Do not retry and do not try another address.
 - One topic's stored summary (free): `python "${CLAUDE_PLUGIN_ROOT}/scripts/ayb.py" topic --binder '<id>' --node '<topic id>' --fingerprint='<fingerprint>'`. Without `--allow-generate` it never generates: a topic with no stored summary answers `NOT_STORED` and `Questions used: 0`.
@@ -93,8 +95,6 @@ When the person says go: run the chosen method's first three steps from `referen
 
 ## Ground rules
 
-- Each reply holds at most one question mark in its own words; quoted lines do not count.
+- Each reply holds at most one question mark in its own words; quoted lines do not count. Speak for yourself: "my reading", "an approach that fits". Attribute a method to a person only where the methods file or, on the papers level, an opened page does.
 - Write roles and kinds, never names of people, employers, clients, projects or products, and no detail that identifies one. The author, his works' titles and his tools' names are the exception on the papers level.
-- Speak for yourself: "my reading", "an approach that fits". Attribute a method to a person only where the methods file or, on the papers level, an opened page does.
-- Never print an environment variable's value (no `echo $AYB_URL`); check the setup only through the script's own `status` output.
-- Copy every quoted line character for character, quote marks, apostrophes and dashes included.
+- Never print an environment variable's value (no `echo $AYB_URL`); check the setup only through the script's own `status` output. Copy every quoted line character for character, quote marks, apostrophes and dashes included.

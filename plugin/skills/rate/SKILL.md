@@ -21,7 +21,7 @@ Run (Bash timeout 150000 ms):
 python "${CLAUDE_PLUGIN_ROOT}/scripts/ayb.py" feedback up --session-key "${CLAUDE_SESSION_ID}" --state-dir "${CLAUDE_PLUGIN_DATA}"
 ```
 
-Put `down` or `none` in place of `up` as the user said. A reason goes only with `down`: write it with the Write tool to `${CLAUDE_PLUGIN_DATA}/ayb-text-${CLAUDE_SESSION_ID}.txt`, then, after the Write has finished (never in the same batch of tool calls), run the `down` line with `--note-file "${CLAUDE_PLUGIN_DATA}/ayb-text-${CLAUDE_SESSION_ID}.txt"` added. Never put the user's words into a command line or a here-document. If `python` is not found, run the same line with `py -3`, then `python3`.
+Put `down` or `none` in place of `up` as the user said. A reason goes only with `down`: write it with the Write tool to `${CLAUDE_PLUGIN_DATA}/ayb-text-${CLAUDE_SESSION_ID}.txt`, then, after the Write has finished (never in the same batch of tool calls), run the `down` line with `--note-file "${CLAUDE_PLUGIN_DATA}/ayb-text-${CLAUDE_SESSION_ID}.txt"` added. Never put the user's words into a command line or a here-document. On Windows run it with `python`, then `py -3`, then `python3`, each only if the one before was not found or printed no line from the script; on macOS and Linux with `python3`, then `python`.
 
 Read the result from the script's own lines only:
 
